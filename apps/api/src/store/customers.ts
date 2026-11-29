@@ -1,18 +1,22 @@
 import prisma from "../prisma.js";
-import { customerHomeBranch } from "./customerScope.js";
+import { customerHomeBranch, customerIsAvailableAtBranch } from "./customerScope.js";
 
 export async function getCustomers(search?: string, branchId?: number) {
   const rows = await prisma.customer.findMany({
     where: search ? { OR: [{ phone: { contains: search } }, { name: { contains: search } }] } : {},
-    include: { orders: { select: { branchId: true }, distinct: ["branchId"] } },
     orderBy: { id: "desc" }
   });
-  return rows.filter((row) => !branchId || customerHomeBranch(row) === branchId).map(({ orders, ...customer }) => customer);
+  return branchId ? rows.filter((row) => customerIsAvailableAtBranch(row, branchId)) : rows;
 }
 
 export async function customerHasBranch(id: number, branchId: number) {
-  const customer = await prisma.customer.findUnique({ where: { id }, include: { orders: { select: { branchId: true }, distinct: ["branchId"] } } });
+  const customer = await prisma.customer.findUnique({ where: { id }, select: { metadata: true } });
   return customer !== null && customerHomeBranch(customer) === branchId;
+}
+
+export async function customerCanCheckoutAtBranch(id: number, branchId: number) {
+  const customer = await prisma.customer.findUnique({ where: { id }, select: { metadata: true } });
+  return customer !== null && customerIsAvailableAtBranch(customer, branchId);
 }
 
 export async function getUnassignedCustomers() {
@@ -30,7 +34,7 @@ export async function assignCustomerBranch(id: number, branchId: number) {
   return prisma.$transaction(async (tx) => {
     const branch = await tx.branch.findFirst({ where: { id: branchId, active: true } });
     if (!branch) throw new Error("สาขานี้ไม่เปิดใช้งาน");
-    const customer = await tx.customer.findUnique({ where: { id }, include: { orders: { select: { branchId: true }, distinct: ["branchId"] } } });
+    const customer = await tx.customer.findUnique({ where: { id }, select: { metadata: true } });
     if (!customer) throw new Error("ไม่พบสมาชิก");
     if (customerHomeBranch(customer) !== null) throw new Error("สมาชิกนี้มีสาขาประจำแล้ว กรุณาโหลดรายชื่อใหม่");
     let metadata: Record<string, unknown> = {};
@@ -80,7 +84,11 @@ export async function getCustomerInsights(input: { inactiveDays?: number; limit?
 
   const spendByCustomerId = new Map(spendRows.map((row) => [row.customerId, row]));
   const recentSpendByCustomerId = new Map(recentRows.map((row) => [row.customerId, Number(row._sum.total ?? 0)]));
-  const enriched = customers.map((customer) => {
+  // In branch reports, shared members count once they have bought at that branch.
+  const branchCustomers = input.branchId
+    ? customers.filter((customer) => customerHomeBranch(customer) === input.branchId || spendByCustomerId.has(customer.id))
+    : customers;
+  const enriched = branchCustomers.map((customer) => {
     const spend = spendByCustomerId.get(customer.id);
     const totalSpend = Math.round(Number(spend?._sum.total ?? 0) * 100) / 100;
     const recentSpend = Math.round(Number(recentSpendByCustomerId.get(customer.id) ?? 0) * 100) / 100;
@@ -115,7 +123,7 @@ export async function getCustomerInsights(input: { inactiveDays?: number; limit?
 
   return {
     summary: {
-      totalCustomers: customers.length,
+      totalCustomers: branchCustomers.length,
       customersWithOrders,
       inactiveDays,
       inactiveCustomers: enriched.filter((customer) => !customer.lastOrderAt || new Date(customer.lastOrderAt) < inactiveCutoff).length,

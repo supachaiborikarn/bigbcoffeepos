@@ -35,7 +35,7 @@ async (page) => {
     if(path==='/shifts/current') result={shift:shift(branchId)};
     if(path==='/settings/store') result={settings:{branchId,shopName:branch.name,vatMode:'NONE',vatRate:0,paymentMethods:['CASH','QR','CARD','EWALLET'],receiptFooter:'ขอบคุณที่ใช้บริการ',receiptHeader:'',addressLine:'',phone:'',taxId:'',branchLabel:''}};
     if(path==='/coupons/validate') result={coupon:{code:'QA10',type:'ORDER_FIXED',value:10}};
-    if(path==='/customers') result={items:members};
+    if(path==='/customers') result={items:[...members,...pending]};
     if(path==='/customers/insights') result={insights:{summary:{totalCustomers:members.length,inactiveDays:60,inactiveCustomers:0,recentSpendTotal:1250,averageSpendPerCustomer:1250},highValueCustomers:[],inactiveCustomers:[]}};
     if(path==='/customers/unassigned') result={items:pending};
     if(path==='/customers/20/branch'&&req.method()==='PUT'){assigned.push(body);members.push(pending[0]);pending=[];result={customer:members.at(-1)};}
@@ -91,14 +91,15 @@ async (page) => {
   assert(!(await page.locator('.studio-stock-table').innerText()).includes('น้ำมันเครื่อง'),'business catalog filtered');
   await page.goto('http://127.0.0.1:5176/customers');
   await page.getByRole('heading',{name:'สมาชิกของร้าน'}).waitFor();
-  assert(await page.getByRole('button',{name:/รอจัดสาขา/}).count()===0,'manager has no global customer assignment');
+  await page.getByText('สมาชิกเดิม',{exact:true}).waitFor();
+  assert(await page.getByRole('button',{name:/ยังไม่ผูกสาขา/}).count()===0,'manager can see shared members without global customer assignment');
   await page.setViewportSize({width:1440,height:900});
   await page.getByRole('button',{name:'ออกจากระบบ',exact:true}).click();
   await page.getByPlaceholder('● ● ● ●').fill('9999');
   await page.getByRole('button',{name:'เข้าสู่ระบบ',exact:true}).click();
   await page.getByRole('button',{name:/Big B Coffee วัชรเกียรติ/}).click();
   await page.goto('http://127.0.0.1:5176/customers');
-  await page.getByRole('button',{name:'รอจัดสาขา (1)',exact:true}).click();
+  await page.getByRole('button',{name:'ยังไม่ผูกสาขา (1)',exact:true}).click();
   for(const width of [1440,768,390,360]) {
     await page.setViewportSize({width,height:900});
     for(const appearance of ['light','dark']) {
@@ -109,11 +110,11 @@ async (page) => {
   }
   await page.getByLabel('สาขาประจำ สมาชิกเดิม').selectOption('1');
   await page.getByRole('button',{name:'ผูกสาขา',exact:true}).click();
-  await page.getByText('ไม่มีสมาชิกรอจัดสาขา',{exact:true}).waitFor();
+  await page.getByText('ไม่มีสมาชิกที่ยังไม่ผูกสาขา',{exact:true}).waitFor();
   assert(assigned.length===1&&assigned[0].branchId===1,'explicit member assignment');
-  await page.getByRole('button',{name:'สมาชิกสาขานี้',exact:true}).click();
+  await page.getByRole('button',{name:/สมาชิกที่ใช้ได้/}).click();
   await page.getByLabel('ค้นหาสมาชิก').fill('0811111111');
-  assert((await page.locator('.studio-member-list').innerText()).includes('สมาชิกเดิม'),'assigned contact appears in correct branch');
+  assert(await page.getByText('สมาชิกเดิม',{exact:true}).count()===1,'assigned contact appears once in the correct branch');
   assert(errors.length===0,`page errors: ${errors.join(', ')}`);
   return {loginWidths:4,stockViewports:8,customerViewports:8,stockUpdates,assigned,modifierVerified:true,errors};
 }

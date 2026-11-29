@@ -48,7 +48,7 @@ import {
   listMarketplaceConnections, saveMarketplaceConnection, enqueueMarketplaceSync
 } from "./store/index.js";
 import prisma from "./prisma.js";
-import { customerHasBranch, getUnassignedCustomers, assignCustomerBranch } from "./store/customers.js";
+import { customerCanCheckoutAtBranch, customerHasBranch, getUnassignedCustomers, assignCustomerBranch } from "./store/customers.js";
 import { resolveBranchScope, requireRecordBranch, protectSharedConfiguration } from "./middleware/branchScope.js";
 import type { StoreSettingInput, VatMode } from "./store/index.js";
 
@@ -944,7 +944,7 @@ app.post("/api/orders", requireBranchAccess((req) => parseId(req.body?.branchId)
   const branchId = parseId(req.body?.branchId);
   if (branchId === null || !Array.isArray(req.body?.items) || !req.body.items.length) return res.status(400).json({ error: "ข้อมูลไม่ครบ" });
   if (!parseId(req.body.shiftId)) return res.status(400).json({ error: "กรุณาเปิดกะของสาขานี้ก่อนขาย" });
-  if (req.body.customerId && req.user?.role !== "admin" && !(await customerHasBranch(Number(req.body.customerId), branchId))) return res.status(403).json({ error: "สมาชิกนี้ยังไม่ได้ผูกกับสาขาที่ขาย" });
+  if (req.body.customerId && req.user?.role !== "admin" && !(await customerCanCheckoutAtBranch(Number(req.body.customerId), branchId))) return res.status(403).json({ error: "สมาชิกนี้ใช้ที่สาขานี้ไม่ได้" });
   const sellerCanApprove = req.user?.role === "admin" || req.user?.role === "manager";
   const approver = !sellerCanApprove ? verifyDiscountApproval(req.body?.discountApprovalToken, branchId, req.body) : null;
   try {

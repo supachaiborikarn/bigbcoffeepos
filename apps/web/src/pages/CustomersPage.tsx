@@ -51,7 +51,9 @@ export default function CustomersPage() {
     try {
       const updated = await assignCustomerBranch(customer.id, branchId);
       setUnassigned((rows) => rows.filter((row) => row.id !== customer.id));
-      if (branchId === activeBranch?.id) setCustomers((rows) => [updated, ...rows]);
+      setCustomers((rows) => branchId === activeBranch?.id
+        ? rows.map((row) => row.id === customer.id ? updated : row)
+        : rows.filter((row) => row.id !== customer.id));
       toast.success(`ผูก ${customer.name} กับสาขาที่เลือกแล้ว`);
       getCustomerInsights({ inactiveDays: 60, limit: 5 }).then(setInsights).catch(() => {});
     } catch (err) { toast.error((err as Error).message); } finally { setSaving(null); }
@@ -60,20 +62,20 @@ export default function CustomersPage() {
   return <main className="studio-customers">
     <div className="studio-page-heading"><div><span className="studio-eyebrow">CUSTOMERS</span><h1>สมาชิกของร้าน</h1><p>{activeBranch?.name}</p></div><Users size={30} strokeWidth={1.4} /></div>
     <div className="studio-kpi-grid studio-customer-kpis">
-      <div><span><Users size={14} /> สมาชิกในสาขา</span><strong>{customers.length.toLocaleString("th-TH")}</strong></div>
+      <div><span><Users size={14} /> สมาชิกที่ใช้ได้ในสาขานี้</span><strong>{customers.length.toLocaleString("th-TH")}</strong></div>
       <div><span><Star size={14} /> คะแนนสะสมรวม</span><strong>{customers.reduce((sum, customer) => sum + customer.points, 0).toLocaleString("th-TH")}</strong><small>ได้ 1 แต้มต่อเครื่องดื่มชง 1 แก้ว (ขนม/ของขายปลีกไม่ได้แต้ม)</small></div>
       <div><span>ยอดสมาชิก 30 วัน</span><strong>{money(insights?.summary.recentSpendTotal ?? 0)}</strong></div>
       <div><span><Clock size={14} /> ไม่กลับมา 60 วัน</span><strong>{insights?.summary.inactiveCustomers ?? 0}</strong></div>
     </div>
     <div className="studio-inventory-toolbar">
-      <div className="studio-tabs"><button className={tab === "branch" ? "is-active" : ""} onClick={() => setTab("branch")}>สมาชิกสาขานี้ ({customers.length.toLocaleString("th-TH")})</button>{user?.role === "admin" && <button className={tab === "unassigned" ? "is-active" : ""} title="สมาชิกที่นำเข้าหรือสมัครโดยยังไม่ได้ผูกกับสาขาใด" onClick={() => setTab("unassigned")}>ยังไม่ผูกสาขา ({unassigned.length.toLocaleString("th-TH")})</button>}</div>
+      <div className="studio-tabs"><button className={tab === "branch" ? "is-active" : ""} onClick={() => setTab("branch")}>สมาชิกที่ใช้ได้ ({customers.length.toLocaleString("th-TH")})</button>{user?.role === "admin" && <button className={tab === "unassigned" ? "is-active" : ""} title="สมาชิกที่ยังไม่ผูกสาขาและสะสมแต้มได้ทุกสาขา" onClick={() => setTab("unassigned")}>ยังไม่ผูกสาขา ({unassigned.length.toLocaleString("th-TH")})</button>}</div>
       <label className="studio-search"><Search size={18} /><input aria-label="ค้นหาสมาชิก" placeholder="ค้นหาชื่อ / เบอร์โทร" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
     </div>
     {error && <p className="studio-page-error" role="alert">โหลดข้อมูลไม่สำเร็จ: {error}</p>}
-    {tab === "unassigned" && <p className="studio-catalog-help">รายชื่อเดิมที่ยังระบุสาขาไม่ได้ ให้ตรวจประวัติแล้วเลือกสาขาประจำของสมาชิก โดยประวัติการซื้อและแต้มเดิมยังอยู่ครบ</p>}
-    <section className="studio-member-list" aria-label={tab === "branch" ? "สมาชิกสาขานี้" : "สมาชิกที่ยังไม่ผูกสาขา"}>
+    {tab === "unassigned" && <p className="studio-catalog-help">สมาชิกในรายการนี้สะสมและใช้แต้มจากยอดเดียวกันได้ทุกสาขา เลือกผูกสาขาเฉพาะเมื่อต้องการจำกัดการใช้งานไว้ที่สาขานั้น</p>}
+    <section className="studio-member-list" aria-label={tab === "branch" ? "สมาชิกที่ใช้ได้ในสาขานี้" : "สมาชิกที่ยังไม่ผูกสาขา"}>
       {loading ? <div className="empty">กำลังโหลดสมาชิก...</div> : filtered.map((customer) => {
-        const history = unassigned.find((row) => row.id === customer.id)?.historicalBranchIds ?? [];
+        const history = tab === "unassigned" ? unassigned.find((row) => row.id === customer.id)?.historicalBranchIds ?? [] : [];
         return <article className="studio-member-row" key={customer.id}>
           <span className="studio-member-avatar" aria-hidden="true">{customer.name.charAt(0)}</span>
           <div className="studio-member-name"><strong>{customer.name}</strong><span>{customer.phone}</span>{tab === "unassigned" && <small>{history.length ? `เคยซื้อ: ${history.map((id) => branches.find((branch) => branch.id === id)?.name || `สาขา ${id}`).join(" · ")}` : "ยังไม่มีประวัติการซื้อที่ระบุสาขา"}</small>}</div>

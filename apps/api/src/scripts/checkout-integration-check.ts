@@ -2,7 +2,7 @@ import prisma from "../prisma.js";
 import { getDailyCloseReport, getOrdersCsvRows, getSalesSummary } from "../store/reports.js";
 import { createOrder, getOrders, updateOrderStatusWithContext } from "../store/orders.js";
 import { getShiftSummary } from "../store/shifts.js";
-import { assignCustomerBranch, customerHasBranch, getUnassignedCustomers } from "../store/customers.js";
+import { addCustomer, assignCustomerBranch, customerCanCheckoutAtBranch, customerHasBranch, getUnassignedCustomers } from "../store/customers.js";
 
 function assert(condition: unknown, message: string) {
   if (!condition) throw new Error(message);
@@ -38,10 +38,12 @@ async function main() {
     });
     userId = user.id;
 
-    const customer = await prisma.customer.create({
-      data: { name: `${tag}_customer`, phone: `${Date.now()}`, points: 5, metadata: JSON.stringify({ importBatch: tag }) }
-    });
+    const customer = await addCustomer({ name: `${tag}_customer`, phone: `${Date.now()}` });
     customerId = customer.id;
+    assert(customer.points === 0, "a new member should start with zero points");
+    assert(await customerCanCheckoutAtBranch(customer.id, branchId), "new member should be usable in the signup branch");
+    assert(await customerCanCheckoutAtBranch(customer.id, otherBranchId), "new member should be usable in another branch");
+    await prisma.customer.update({ where: { id: customer.id }, data: { points: 5, metadata: JSON.stringify({ importBatch: tag }) } });
     assert((await getUnassignedCustomers()).some((row) => row.id === customer.id), "legacy contact should be reviewable");
     const assigned = await assignCustomerBranch(customer.id, branchId);
     assert(assigned.points === 5 && JSON.parse(assigned.metadata).importBatch === tag, "assignment must preserve points and imported metadata");

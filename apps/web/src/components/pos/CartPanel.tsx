@@ -54,6 +54,8 @@ interface CartPanelProps {
   memberQuery: string;
   setMemberQuery: (q: string) => void;
   matchingCustomers: Customer[];
+  customersLoading: boolean;
+  onOpenMemberPicker: () => void;
   newMember: { name: string; phone: string };
   setNewMember: (m: { name: string; phone: string }) => void;
   handleCreateMember: () => void;
@@ -89,6 +91,8 @@ export default function CartPanel(props: CartPanelProps) {
     memberQuery,
     setMemberQuery,
     matchingCustomers,
+    customersLoading,
+    onOpenMemberPicker,
     newMember,
     setNewMember,
     handleCreateMember,
@@ -294,7 +298,10 @@ export default function CartPanel(props: CartPanelProps) {
               type="button"
               className="btn btn--ghost"
               style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "8px", fontSize: "13px", height: "36px", border: "1px dashed var(--border)" }}
-              onClick={() => setShowMemberModal(true)}
+              onClick={() => {
+                setShowMemberModal(true);
+                onOpenMemberPicker();
+              }}
               aria-label="เลือกสมาชิก / สมัคร"
             >
               <User size={15} /> สมาชิก
@@ -516,7 +523,7 @@ export default function CartPanel(props: CartPanelProps) {
               {memberQuery && (
                 <div style={{ maxHeight: "200px", overflowY: "auto", border: "1px solid var(--border)", borderRadius: "8px" }}>
                   {matchingCustomers.length === 0 ? (
-                    <div style={{ padding: "12px", textAlign: "center", color: "var(--text-muted)" }}>ไม่พบรายชื่อสมาชิก</div>
+                    <div role="status" style={{ padding: "12px", textAlign: "center", color: "var(--text-muted)" }}>{customersLoading ? "กำลังค้นหาสมาชิก..." : "ไม่พบรายชื่อสมาชิก"}</div>
                   ) : (
                     matchingCustomers.map((customer) => (
                       <button

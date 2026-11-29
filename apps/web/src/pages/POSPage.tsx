@@ -102,6 +102,8 @@ export default function POSPage() {
   });
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [customersLoaded, setCustomersLoaded] = useState(false);
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const latestCustomerRequest = useRef(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCashDrawer, setShowCashDrawer] = useState(false);
   const [pendingPaymentConfirm, setPendingPaymentConfirm] = useState<PaymentMethod | null>(null);
@@ -168,18 +170,25 @@ export default function POSPage() {
       .catch(() => setMenuState("error"));
   }, [activeBranch?.branchType]);
 
-  const refreshCustomers = async () => {
-    const items = await getCustomers();
-    setCustomers(items);
-    setCustomersLoaded(true);
-  };
+  const refreshCustomers = useCallback(async () => {
+    const request = ++latestCustomerRequest.current;
+    setCustomersLoading(true);
+    try {
+      const items = await getCustomers();
+      if (request !== latestCustomerRequest.current) return;
+      setCustomers(items);
+      setCustomersLoaded(true);
+    } finally {
+      if (request === latestCustomerRequest.current) setCustomersLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     loadMenu();
     getProductUnits().then(setProductUnits).catch(() => setProductUnits([]));
     getRecipes().then((items) => setRecipeCount(items.length)).catch(() => setRecipeCount(null));
     refreshCustomers().catch(() => {});
-  }, [activeBranch?.id]);
+  }, [activeBranch?.id, loadMenu, refreshCustomers]);
 
   useEffect(() => {
     if (!customersLoaded || !selectedMember) return;
@@ -426,7 +435,8 @@ export default function POSPage() {
 
     try {
       const customer = await createCustomer({ name, phone });
-      setCustomers((prev) => [customer, ...prev]);
+      setCustomers((prev) => [customer, ...prev.filter((item) => item.id !== customer.id)]);
+      void refreshCustomers().catch(() => {});
       setSelectedMember(customer);
       setMemberQuery(phone);
       setNewMember({ name: "", phone: "" });
@@ -737,6 +747,8 @@ export default function POSPage() {
         memberQuery={memberQuery}
         setMemberQuery={setMemberQuery}
         matchingCustomers={matchingCustomers}
+        customersLoading={customersLoading}
+        onOpenMemberPicker={() => { void refreshCustomers().catch(() => {}); }}
         newMember={newMember}
         setNewMember={setNewMember}
         handleCreateMember={handleCreateMember}

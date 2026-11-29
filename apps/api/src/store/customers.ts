@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import prisma from "../prisma.js";
 import { customerHomeBranch, customerIsAvailableAtBranch } from "./customerScope.js";
 
@@ -140,12 +141,15 @@ export async function getCustomer(id: number) {
   return prisma.customer.findUnique({ where: { id } });
 }
 
-export async function addCustomer(input: { name: string; phone: string; branchId?: number }) {
-  const existing = await prisma.customer.findUnique({ where: { phone: input.phone } });
-  if (existing) throw new Error("เบอร์โทรนี้เป็นสมาชิกอยู่แล้ว");
-  return prisma.customer.create({
-    data: { name: input.name, phone: input.phone, metadata: JSON.stringify(input.branchId ? { workspaceBranchId: input.branchId } : {}) }
-  });
+export async function addCustomer(input: { name: string; phone: string }) {
+  try {
+    return await prisma.customer.create({ data: { name: input.name, phone: input.phone } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new Error("เบอร์โทรนี้เป็นสมาชิกอยู่แล้ว");
+    }
+    throw error;
+  }
 }
 
 export async function updateCustomer(id: number, input: Partial<{

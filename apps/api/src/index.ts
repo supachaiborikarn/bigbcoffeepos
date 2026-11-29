@@ -318,11 +318,11 @@ app.get("/api/customers/insights", requireRole("admin", "manager"), async (req: 
   const limit = parseId(req.query.limit as string) ?? undefined;
   res.json({ insights: await getCustomerInsights({ inactiveDays, limit, branchId: req.branchScope?.id }) });
 });
-app.post("/api/customers", async (req: AuthRequest, res) => {
+app.post("/api/customers", async (req, res) => {
   const name = isStr(req.body?.name) ? req.body.name.trim() : "";
   const phone = isStr(req.body?.phone) ? req.body.phone.trim() : "";
   if (!name || !phone) return res.status(400).json({ error: "กรุณากรอกชื่อและเบอร์โทร" });
-  try { return res.status(201).json({ customer: await addCustomer({ name, phone, branchId: req.branchScope?.id }) }); }
+  try { return res.status(201).json({ customer: await addCustomer({ name, phone }) }); }
   catch (e) { return res.status(400).json({ error: publicError(e) }); }
 });
 app.put("/api/customers/:id", requireRole("admin", "manager"), async (req: AuthRequest, res) => {

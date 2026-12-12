@@ -115,6 +115,7 @@ export default function POSPage() {
   const [showCartSheet, setShowCartSheet] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [lastOrder, setLastOrder] = useState<Order | null>(null);
+  const [lastSyncedSaleId, setLastSyncedSaleId] = useState<number>();
   const [modifierProduct, setModifierProduct] = useState<MenuItem | null>(null);
   const [recipeCount, setRecipeCount] = useState<number | null>(null);
   const [storeSetting, setStoreSetting] = useState<StoreSetting | null>(null);
@@ -134,7 +135,7 @@ export default function POSPage() {
   const { activeShift, loaded: shiftLoaded } = useShift();
   const profile = businessProfile(activeBranch?.branchType);
   const addOnOptions = useMemo(() => drinkAddOns(menu), [menu]);
-  const cupStock = useCupStock(profile.type === "coffee" ? activeBranch?.id : undefined, lastOrder?.id);
+  const cupStock = useCupStock(profile.type === "coffee" ? activeBranch?.id : undefined, lastSyncedSaleId);
   const BusinessIcon = profile.icon;
   const { user } = useAuth();
   const toast = useToast();
@@ -474,6 +475,7 @@ export default function POSPage() {
       });
       clearCart();
       setLastOrder(order);
+      if (order.id > 0) setLastSyncedSaleId(order.id);
       setShowCashDrawer(false);
       setShowCartSheet(false);
       setPendingPaymentConfirm(null);

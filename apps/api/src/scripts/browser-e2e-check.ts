@@ -29,6 +29,34 @@ async function waitForCartItemCount(page: Page, count: number) {
   await page.locator(".cart-totals").filter({ hasText: new RegExp(`(^|[^0-9])${count} ชิ้น`) }).first().waitFor({ timeout: 10_000 });
 }
 
+async function verifyCupRefresh(page: Page) {
+  const cup = page.locator(".cup-strip .cup-chip").filter({ hasText: "แก้วเย็น" }).locator("strong");
+  await cup.filter({ hasText: /^100$/ }).waitFor({ timeout: 10_000 });
+  const isCupRead = (request: import("playwright").Request) =>
+    request.method() === "GET" && new URL(request.url()).pathname === "/api/cup-stock-settings";
+  let reads = 0;
+  page.on("request", (request) => { if (isCupRead(request)) reads++; });
+  const waitForRead = () => page.waitForResponse((response) => isCupRead(response.request()) && response.ok(), { timeout: 5_000 });
+
+  await page.clock.fastForward(4 * 60_000);
+  assert(reads === 0, "Cup stock refreshed before five minutes");
+  await Promise.all([waitForRead(), page.clock.fastForward(61_000)]);
+  assert(reads === 1, "Expected one cup stock refresh at five minutes");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.fastForward(10 * 60_000);
+  assert(reads === 1, "A hidden POS should not poll cup stock");
+  await Promise.all([waitForRead(), page.evaluate(() => {
+    Reflect.deleteProperty(document, "hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  })]);
+  assert(reads === 2, "Returning to POS should trigger a single cup stock refresh");
+  return { cup, reads: () => reads };
+}
+
 function assert(condition: unknown, message: string) {
   if (!condition) throw new Error(message);
 }
@@ -221,10 +249,23 @@ async function main() {
     await waitForUrl(`${apiUrl}/health`);
     await waitForUrl(webUrl);
 
+    const cupUrl = `${apiUrl}/cup-stock-settings?branchId=${data.branchId}`;
+    const preflight = await fetch(cupUrl, {
+      method: "OPTIONS",
+      headers: {
+        Origin: webUrl,
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "authorization,content-type,x-branch-id"
+      }
+    });
+    assert(preflight.ok && preflight.headers.get("access-control-max-age") === "3600", "Cup preflight should be reusable for an hour");
+    assert((await fetch(cupUrl)).status === 401, "Cup stock must still require authentication");
+
     browser = await chromium.launch({ headless: true });
     context = await browser.newContext();
     await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
     page = await context.newPage();
+    await page.clock.install();
 
     await page.goto(`${webUrl}/login`, { waitUntil: "networkidle" });
     await page.getByPlaceholder("● ● ● ●").fill(data.pin);
@@ -244,6 +285,7 @@ async function main() {
     await page.getByRole("button", { name: "เปิดกะ", exact: true }).click();
     await page.getByRole("button", { name: /ยืนยันเปิดกะ/ }).click();
     await page.getByRole("banner").getByText(/กะ #/).waitFor({ timeout: 10_000 });
+    const stock = await verifyCupRefresh(page);
 
     await addModifiedLatte(page, data.latte.name);
     await addSimpleItem(page, data.cookie.name);
@@ -259,6 +301,9 @@ async function main() {
     await enterNumpad(cashModal, "120");
     await cashModal.getByRole("button", { name: "ยืนยันรับเงิน" }).click();
     await page.getByText("เริ่มรายการใหม่", { exact: true }).waitFor({ timeout: 15_000 });
+    await stock.cup.filter({ hasText: /^99$/ }).waitFor({ timeout: 5_000 });
+    assert(stock.reads() === 3, "Checkout should refresh the cup count once");
+    await page.locator(".studio-sale-success").getByRole("button", { name: "ปิดข้อความ" }).click();
 
     const cashOrder = await getLatestOrderByMenuItem(data.latte.id);
     if (!cashOrder) throw new Error("Browser cash checkout did not create an order");
@@ -276,6 +321,7 @@ async function main() {
 
     await addSimpleItem(page, data.cookie.name);
     await waitForCartItemCount(page, 1);
+    assert(stock.reads() === 3, "Dismissing a receipt should not reload cup stock");
     await page.getByRole("button", { name: "QR", exact: true }).click();
     await page.getByRole("button", { name: /ชำระเงิน/ }).click();
     await page.getByRole("heading", { name: /ยืนยันชำระเงิน QR/ }).waitFor({ timeout: 10_000 });

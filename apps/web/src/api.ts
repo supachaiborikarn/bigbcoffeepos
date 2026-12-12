@@ -675,9 +675,10 @@ export async function updateRecipe(menuItemId: number, ingredients: Recipe["ingr
   return isPendingChange(payload) ? payload : payload.recipe;
 }
 
-export async function getCupStockSettings(branchId: number) {
+export async function getCupStockSettings(branchId: number, signal?: AbortSignal) {
   const payload = await fetchJson<{ settings: CupStockSetting[] }>(
-    `${API_URL}/cup-stock-settings?branchId=${branchId}`
+    `${API_URL}/cup-stock-settings?branchId=${branchId}`,
+    { signal }
   );
   return payload.settings;
 }

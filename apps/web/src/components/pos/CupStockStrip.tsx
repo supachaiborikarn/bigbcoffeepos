@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CupSoda, Coffee } from "lucide-react";
 import { getCupStockSettings } from "../../api";
 import type { CupStockSetting } from "../../types";
@@ -29,20 +29,53 @@ function toMap(settings: CupStockSetting[]): CupStockMap {
   return map;
 }
 
-/** Loads cup stock for the branch; reloads when `refreshKey` changes, on focus, and every minute. */
+const CUP_REFRESH_MS = 5 * 60_000;
+
+/** A sale or stock edit starts a fresh read even if an earlier one is still in flight. */
 export function useCupStock(branchId: number | undefined, refreshKey: unknown): CupStockMap {
-  const [map, setMap] = useState<CupStockMap>({});
-  const load = useCallback(() => {
-    if (!branchId) return;
-    getCupStockSettings(branchId).then((settings) => setMap(toMap(settings))).catch(() => { /* advisory only */ });
-  }, [branchId]);
-  useEffect(() => { load(); }, [load, refreshKey]);
+  const [stock, setStock] = useState<{ branchId: number; cups: CupStockMap } | null>(null);
   useEffect(() => {
-    const timer = window.setInterval(load, 60_000);
-    window.addEventListener("focus", load);
-    return () => { window.clearInterval(timer); window.removeEventListener("focus", load); };
-  }, [load]);
-  return map;
+    if (!branchId) return;
+    let timer: number | undefined;
+    let pending: AbortController | undefined;
+    let lastRead = -Infinity;
+
+    const pause = () => {
+      window.clearTimeout(timer);
+      pending?.abort();
+      pending = undefined;
+      lastRead = -Infinity;
+    };
+    const refresh = () => {
+      if (document.hidden || !navigator.onLine) return pause();
+      // Restoring a tab can fire both visibilitychange and focus.
+      if (pending || performance.now() - lastRead < 1000) return;
+      lastRead = performance.now();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(refresh, CUP_REFRESH_MS);
+      const request = new AbortController();
+      pending = request;
+      getCupStockSettings(branchId, request.signal)
+        .then((settings) => {
+          if (!request.signal.aborted) setStock({ branchId, cups: toMap(settings) });
+        })
+        .catch(() => { /* Keep the last known count. Stock is advisory only. */ })
+        .finally(() => { if (pending === request) pending = undefined; });
+    };
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("offline", pause);
+    window.addEventListener("online", refresh);
+    return () => {
+      pause();
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("offline", pause);
+      window.removeEventListener("online", refresh);
+    };
+  }, [branchId, refreshKey]);
+  return stock && stock.branchId === branchId ? stock.cups : {};
 }
 
 const fmt = (v: number) => v.toLocaleString("th-TH", { maximumFractionDigits: 1 });

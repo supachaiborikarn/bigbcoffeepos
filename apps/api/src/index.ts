@@ -54,7 +54,8 @@ import type { StoreSettingInput, VatMode } from "./store/index.js";
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 5175);
-app.use(cors());
+// Cache only the browser's preflight permission. Each request still runs auth and branch checks.
+app.use(cors({ maxAge: 3600 }));
 // A bounded 2 MiB bill photo expands to about 2.8 MiB in a JSON data URL.
 app.use("/api/purchases", express.json({ limit: "3mb" }));
 app.use(express.json({ limit: "2mb" }));
